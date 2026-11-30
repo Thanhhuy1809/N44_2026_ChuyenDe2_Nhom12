@@ -3,7 +3,7 @@
 
 - **Field of Research:** Communication Networks, Convex Optimization, Machine Learning for Networking
 - **Implementation Environment:** Python 3.12, PyTorch, NetworkX, CVXPY on Windows
-- **Repository:** https://github.com/Thanhhuy1809/deep-kkt-network-routing
+- **Repository:** https://github.com/Thanhhuy1809/N44_2026_ChuyenDe2_Nhom12
 
 ---
 
