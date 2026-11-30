@@ -139,8 +139,7 @@ The framework was evaluated across three scaling difficulty tiers:
 #### Distribution of Optimality Gap
 ![Optimality Gap Distribution](results/figures/stress_gap_boxplot.png)
 
-#### Training and Validation Curves
-![Training Curves](results/figures/training_curves.png)
+
 
 ---
 
