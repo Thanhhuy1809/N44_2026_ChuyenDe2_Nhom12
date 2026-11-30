@@ -1,8 +1,8 @@
 """
-graph_builder.py - Module sinh đồ thị mạng truyền thông
-========================================================
-TV1: Tạo topology mạng ngẫu nhiên có trọng số dương, đảm bảo đồ thị liên thông.
-Sinh M cặp nguồn-đích ngẫu nhiên (không trùng) làm luồng dữ liệu.
+graph_builder.py - Communication Network Graph Generation
+==========================================================
+Generates random connected network topologies with positive edge weights.
+Creates M random source-destination pairs as concurrent data flows.
 """
 
 import numpy as np
@@ -12,19 +12,19 @@ from typing import List, Tuple, Dict, Any
 
 def build_graph(config: Dict[str, Any], rng: np.random.Generator = None) -> nx.Graph:
     """
-    Sinh đồ thị Erdős–Rényi liên thông có trọng số cạnh dương.
+    Generate a connected Erdos-Renyi graph with positive edge weights.
     
     Parameters
     ----------
     config : dict
-        Cấu hình mạng (num_nodes, edge_prob, weight_min, weight_max).
+        Network configuration (num_nodes, edge_prob, weight_min, weight_max).
     rng : np.random.Generator, optional
-        Bộ sinh số ngẫu nhiên (để tái lập).
+        Random number generator for reproducibility.
     
     Returns
     -------
     G : nx.Graph
-        Đồ thị liên thông có trọng số 'weight' trên mỗi cạnh.
+        Connected graph with 'weight' attribute on each edge.
     """
     if rng is None:
         rng = np.random.default_rng()
@@ -35,19 +35,16 @@ def build_graph(config: Dict[str, Any], rng: np.random.Generator = None) -> nx.G
     w_min = net_cfg['weight_min']
     w_max = net_cfg['weight_max']
     
-    # Tạo đồ thị Erdős–Rényi, thử lại nếu không liên thông
     max_attempts = 50
     for attempt in range(max_attempts):
-        # Dùng seed khác nhau mỗi lần thử
         seed_val = int(rng.integers(0, 2**31))
         G = nx.erdos_renyi_graph(N, p, seed=seed_val)
         
         if nx.is_connected(G):
             break
     else:
-        # Fallback: tạo cây khung rồi thêm cạnh ngẫu nhiên
+        # Fallback: create random spanning tree then add extra random edges
         G = nx.random_tree(N, seed=int(rng.integers(0, 2**31)))
-        # Thêm thêm cạnh
         nodes = list(G.nodes())
         num_extra = int(N * (N - 1) * p / 2) - G.number_of_edges()
         for _ in range(max(0, num_extra)):
@@ -55,7 +52,7 @@ def build_graph(config: Dict[str, Any], rng: np.random.Generator = None) -> nx.G
             if not G.has_edge(u, v):
                 G.add_edge(u, v)
     
-    # Gán trọng số dương cho mỗi cạnh
+    # Assign positive weights to each edge
     for u, v in G.edges():
         G[u][v]['weight'] = float(rng.uniform(w_min, w_max))
     
@@ -70,23 +67,23 @@ def generate_flows(
     rng: np.random.Generator = None
 ) -> List[Dict[str, Any]]:
     """
-    Sinh M luồng dữ liệu với cặp nguồn-đích ngẫu nhiên và trọng số ưu tiên.
+    Generate M data flows with random source-destination pairs and priority weights.
     
     Parameters
     ----------
     G : nx.Graph
-        Đồ thị mạng liên thông.
+        Connected network graph.
     M : int
-        Số luồng dữ liệu.
+        Number of data flows.
     w_min, w_max : float
-        Khoảng sinh trọng số ưu tiên w_m.
+        Range for generating priority weights w_m.
     rng : np.random.Generator, optional
-        Bộ sinh số ngẫu nhiên.
+        Random number generator.
     
     Returns
     -------
     flows : list of dict
-        Mỗi phần tử gồm {'source': int, 'dest': int, 'weight': float}.
+        Each element contains {'source': int, 'dest': int, 'weight': float}.
     """
     if rng is None:
         rng = np.random.default_rng()
@@ -96,7 +93,6 @@ def generate_flows(
     used_pairs = set()
     
     for _ in range(M):
-        # Chọn cặp nguồn-đích khác nhau và chưa dùng
         max_try = 100
         for _ in range(max_try):
             s, d = rng.choice(nodes, size=2, replace=False)
@@ -116,7 +112,7 @@ def generate_flows(
 
 
 def get_flow_weights(flows: List[Dict[str, Any]]) -> np.ndarray:
-    """Trích xuất vector trọng số w từ danh sách flows."""
+    """Extract weight vector w from list of flows."""
     return np.array([f['weight'] for f in flows])
 
 
@@ -129,10 +125,10 @@ if __name__ == '__main__':
     rng = np.random.default_rng(config['seed'])
     
     G = build_graph(config, rng)
-    print(f"Đồ thị: {G.number_of_nodes()} nút, {G.number_of_edges()} cạnh")
-    print(f"Liên thông: {nx.is_connected(G)}")
+    print(f"Graph: {G.number_of_nodes()} nodes, {G.number_of_edges()} edges")
+    print(f"Connected: {nx.is_connected(G)}")
     
     M = config['flows']['num_flows']
     flows = generate_flows(G, M, rng=rng)
     for i, f in enumerate(flows):
-        print(f"  Luồng {i}: {f['source']} -> {f['dest']}, w = {f['weight']:.3f}")
+        print(f"  Flow {i}: {f['source']} -> {f['dest']}, w = {f['weight']:.3f}")

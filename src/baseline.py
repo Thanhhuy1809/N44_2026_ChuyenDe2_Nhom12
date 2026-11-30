@@ -1,8 +1,14 @@
 """
-baseline.py - Các phương pháp baseline so sánh
-===============================================
-TV1: Random, Shortest Path, Greedy, Exhaustive Search.
-Tất cả baseline đều dùng chung bộ giải Water-Filling để đảm bảo so sánh công bằng.
+baseline.py - Benchmark Routing Baseline Algorithms
+====================================================
+Implements classical routing baselines:
+- Random Path Selection
+- Shortest Path Routing (minimum hop/cost)
+- Greedy Routing (iterative sequential congestion avoidance)
+- Exhaustive Search (exact combinatorial global optimum)
+
+All baselines utilize the identical KKT Water-Filling power allocation solver
+to ensure rigorous and fair comparative evaluation.
 """
 
 import numpy as np
@@ -15,14 +21,14 @@ from objective import compute_alpha, compute_objective
 
 
 def random_routing(M: int, K: int, rng: np.random.Generator = None) -> np.ndarray:
-    """Mỗi luồng chọn ngẫu nhiên 1 trong K tuyến."""
+    """Random path selection: uniformly picks 1 of K paths per flow."""
     if rng is None:
         rng = np.random.default_rng()
     return rng.integers(0, K, size=M)
 
 
 def shortest_path_routing(M: int, K: int) -> np.ndarray:
-    """Mỗi luồng chọn tuyến ngắn nhất (tuyến 0, vì Yen trả về theo thứ tự tăng dần)."""
+    """Shortest path routing: selects path 0 (Yen paths ordered by ascending cost)."""
     return np.zeros(M, dtype=int)
 
 
@@ -34,12 +40,8 @@ def greedy_routing(
     P_max: float
 ) -> np.ndarray:
     """
-    Thuật toán Greedy: lần lượt chọn tuyến tốt nhất cho từng luồng,
-    có xét tương tác tải cạnh với các luồng đã chọn.
-    
-    Với mỗi luồng m (theo thứ tự), thử tất cả K tuyến,
-    giải Water-Filling cho toàn bộ luồng đã chọn + luồng hiện tại,
-    chọn tuyến cho J nhỏ nhất.
+    Greedy heuristic: sequentially selects path minimizing marginal global cost,
+    accounting for shared-edge interactions with previously committed flows.
     """
     M, K = path_gains.shape
     routing = np.zeros(M, dtype=int)
@@ -50,18 +52,15 @@ def greedy_routing(
         
         for k in range(K):
             routing[m] = k
-            # Tính alpha cho các luồng đã chọn (0..m)
             alpha_partial = np.array([
                 path_gains[i, routing[i]] for i in range(m + 1)
             ])
             w_partial = w[:m + 1]
             
-            # Giải Water-Filling cho m+1 luồng đầu
             try:
                 wf = solve_water_filling(alpha_partial, w_partial, P_max)
                 p_partial = wf['p']
                 
-                # Tính J cho phần đã chọn
                 obj = compute_objective(
                     routing[:m + 1], p_partial, w_partial,
                     path_gains[:m + 1], all_paths[:m + 1], beta
@@ -87,23 +86,23 @@ def exhaustive_search(
     verbose: bool = False
 ) -> Dict[str, Any]:
     """
-    Duyệt toàn bộ K^M cấu hình tuyến và chọn cấu hình tốt nhất.
-    Chỉ dùng cho mạng nhỏ (M*K nhỏ) làm chuẩn đối chiếu.
+    Evaluates all K^M routing combinations to find the exact global minimum.
+    Intended for small-scale benchmark instances.
     
     Returns
     -------
     result : dict
-        'routing' : np.ndarray - Cấu hình tốt nhất
-        'p' : np.ndarray - Phân bổ công suất tốt nhất
-        'J' : float - Giá trị hàm mục tiêu tốt nhất
-        'num_configs' : int - Tổng số cấu hình đã duyệt
-        'time' : float - Thời gian chạy (giây)
+        'routing' : np.ndarray - Optimal routing vector
+        'p' : np.ndarray - Optimal power allocation
+        'J' : float - Minimum global objective value
+        'num_configs' : int - Total configurations searched
+        'time' : float - Elapsed wall-clock time in seconds
     """
     M, K = path_gains.shape
     total_configs = K ** M
     
     if verbose:
-        print(f"Exhaustive Search: duyệt {total_configs} cấu hình (M={M}, K={K})")
+        print(f"Exhaustive Search: evaluating {total_configs} configurations (M={M}, K={K})")
     
     best_routing = None
     best_p = None
@@ -127,7 +126,7 @@ def exhaustive_search(
             continue
         
         if verbose and (idx + 1) % 100 == 0:
-            print(f"  Đã duyệt {idx+1}/{total_configs}, J tốt nhất = {best_J:.6f}")
+            print(f"  Searched {idx+1}/{total_configs}, Best J = {best_J:.6f}")
     
     elapsed = time.time() - start_time
     
@@ -150,17 +149,12 @@ def run_baseline(
     rng: np.random.Generator = None
 ) -> Dict[str, Any]:
     """
-    Chạy một phương pháp baseline và trả về kết quả đầy đủ.
+    Execute a baseline routing algorithm and evaluate resulting performance.
     
     Parameters
     ----------
     method : str
-        'random', 'shortest', 'greedy', 'exhaustive'
-    
-    Returns
-    -------
-    result : dict
-        'method', 'routing', 'p', 'J', 'utility', 'time', ...
+        'random', 'shortest', 'greedy', or 'exhaustive'
     """
     M, K = path_gains.shape
     start = time.time()
@@ -188,9 +182,8 @@ def run_baseline(
             'num_configs': ex_result['num_configs'],
         }
     else:
-        raise ValueError(f"Phương pháp không hợp lệ: {method}")
+        raise ValueError(f"Invalid method: {method}")
     
-    # Giải Water-Filling cho routing đã chọn
     alpha = np.array([path_gains[m, routing[m]] for m in range(M)])
     wf = solve_water_filling(alpha, w, P_max)
     obj = compute_objective(routing, wf['p'], w, path_gains, all_paths, beta)
@@ -228,7 +221,7 @@ if __name__ == '__main__':
     cand = generate_all_candidates(G, flows, K, noise_std=0.3, rng=rng)
     
     print("=" * 60)
-    print("SO SÁNH CÁC BASELINE")
+    print("BASELINE ALGORITHM COMPARISON")
     print("=" * 60)
     
     for method in ['random', 'shortest', 'greedy', 'exhaustive']:

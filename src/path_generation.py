@@ -1,8 +1,8 @@
 """
-path_generation.py - Sinh tập tuyến ứng viên bằng thuật toán Yen K-Shortest Paths
-==================================================================================
-TV1: Với mỗi luồng (nguồn, đích), tìm K đường đi ngắn nhất không lặp nút.
-Tính độ lợi hiệu dụng g_mk cho mỗi tuyến.
+path_generation.py - Candidate Path Generation via Yen's K-Shortest Paths
+==========================================================================
+Computes K loop-free shortest paths for each flow (source-destination pair).
+Calculates effective channel gain g_mk for each candidate path.
 """
 
 import numpy as np
@@ -18,24 +18,21 @@ def find_k_shortest_paths(
     weight: str = 'weight'
 ) -> List[List[int]]:
     """
-    Tìm K đường đi đơn ngắn nhất từ source đến target.
-    
-    Sử dụng nx.shortest_simple_paths (Yen's algorithm).
+    Find K simple shortest paths from source to target using Yen's algorithm.
     
     Parameters
     ----------
     G : nx.Graph
     source, target : int
     K : int
-        Số tuyến tối đa cần tìm.
+        Maximum number of paths to find.
     weight : str
-        Tên thuộc tính trọng số cạnh.
+        Edge weight attribute name.
     
     Returns
     -------
     paths : list of list of int
-        Danh sách các đường đi (mỗi đường là danh sách nút).
-        Có thể ít hơn K nếu đồ thị không đủ tuyến.
+        List of paths (each path is a sequence of node IDs).
     """
     paths = []
     try:
@@ -50,7 +47,7 @@ def find_k_shortest_paths(
 
 
 def compute_path_cost(G: nx.Graph, path: List[int], weight: str = 'weight') -> float:
-    """Tổng trọng số cạnh trên một đường đi (chi phí định tuyến)."""
+    """Sum of edge weights along a path (routing cost)."""
     cost = 0.0
     for i in range(len(path) - 1):
         cost += G[path[i]][path[i + 1]][weight]
@@ -64,25 +61,25 @@ def compute_path_gain(
     rng: np.random.Generator = None
 ) -> float:
     """
-    Tính độ lợi hiệu dụng g_mk cho một tuyến.
+    Compute effective channel gain g_mk for a path.
     
-    g_mk = 1 / (tổng trọng số cạnh) * exp(noise)
+    g_mk = (1 / total_edge_cost) * exp(noise)
     
-    Trọng số cạnh lớn = đường đi dài/tốn kém = độ lợi kênh thấp.
-    Nhiễu log-normal mô phỏng biến động kênh truyền.
+    Higher edge cost = longer/lossier path = lower channel gain.
+    Log-normal noise models small-scale channel variations.
     
     Parameters
     ----------
     G : nx.Graph
     path : list of int
     noise_std : float
-        Độ lệch chuẩn nhiễu log-normal (0 = không nhiễu).
+        Log-normal noise standard deviation (0 = deterministic).
     rng : np.random.Generator, optional
     
     Returns
     -------
     gain : float
-        Độ lợi hiệu dụng dương.
+        Positive channel gain.
     """
     cost = compute_path_cost(G, path)
     if cost <= 0:
@@ -94,11 +91,11 @@ def compute_path_gain(
         noise = rng.normal(0, noise_std)
         gain *= np.exp(noise)
     
-    return max(gain, 1e-10)  # Đảm bảo dương
+    return max(gain, 1e-10)
 
 
 def get_path_edges(path: List[int]) -> List[tuple]:
-    """Trả về danh sách các cạnh (u, v) trên đường đi, chuẩn hóa u < v."""
+    """Return list of undirected edges (min(u, v), max(u, v)) along a path."""
     edges = []
     for i in range(len(path) - 1):
         u, v = path[i], path[i + 1]
@@ -114,33 +111,32 @@ def generate_all_candidates(
     rng: np.random.Generator = None
 ) -> Dict[str, Any]:
     """
-    Sinh tập tuyến ứng viên đầy đủ cho tất cả các luồng.
+    Generate complete candidate path structures for all flows.
     
     Parameters
     ----------
     G : nx.Graph
     flows : list of dict
-        Danh sách luồng từ graph_builder.generate_flows().
+        Flow definitions from graph_builder.generate_flows().
     K : int
-        Số tuyến ứng viên tối đa mỗi luồng.
+        Number of candidate paths per flow.
     noise_std : float
-        Nhiễu log-normal cho độ lợi kênh.
+        Log-normal noise standard deviation for channel gains.
     rng : np.random.Generator, optional
     
     Returns
     -------
     result : dict
         'all_paths' : list of list of list[int]
-            all_paths[m][k] = danh sách nút tuyến k của luồng m
+            all_paths[m][k] = node sequence for path k of flow m
         'path_gains' : np.ndarray shape (M, K)
-            path_gains[m][k] = g_mk, độ lợi kênh tuyến k luồng m
-            (padding = 0.0 nếu luồng m có ít hơn K tuyến)
+            path_gains[m][k] = g_mk
         'path_costs' : np.ndarray shape (M, K)
-            path_costs[m][k] = tổng trọng số cạnh
+            path_costs[m][k] = sum of edge weights
         'path_hops'  : np.ndarray shape (M, K)
-            path_hops[m][k] = số bước nhảy (số cạnh)
+            path_hops[m][k] = hop count (number of edges)
         'path_mask'  : np.ndarray shape (M, K) bool
-            True nếu tuyến k của luồng m tồn tại
+            True if path exists
     """
     if rng is None:
         rng = np.random.default_rng()
@@ -155,14 +151,12 @@ def generate_all_candidates(
     for m, flow in enumerate(flows):
         paths = find_k_shortest_paths(G, flow['source'], flow['dest'], K)
         
-        # Padding nếu ít hơn K tuyến
         while len(paths) < K:
-            # Lặp lại tuyến cuối cùng (với nhiễu khác) nếu cần
             if len(paths) > 0:
                 paths.append(paths[-1])
             else:
                 raise ValueError(
-                    f"Không tìm được đường đi từ {flow['source']} đến {flow['dest']}"
+                    f"No path found between source {flow['source']} and dest {flow['dest']}"
                 )
         
         flow_paths = []
@@ -201,13 +195,6 @@ if __name__ == '__main__':
     
     cand = generate_all_candidates(G, flows, K, noise_std=0.3, rng=rng)
     
-    print(f"Số luồng: {M}, Số tuyến/luồng: {K}")
-    print(f"Ma trận độ lợi kênh g_mk:\n{cand['path_gains']}")
-    print(f"Số bước nhảy:\n{cand['path_hops']}")
-    
-    for m in range(M):
-        print(f"\nLuồng {m}: {flows[m]['source']} -> {flows[m]['dest']}")
-        for k in range(K):
-            path = cand['all_paths'][m][k]
-            print(f"  Tuyến {k}: {path}, gain={cand['path_gains'][m,k]:.6f}, "
-                  f"cost={cand['path_costs'][m,k]:.2f}, hops={cand['path_hops'][m,k]}")
+    print(f"Flows: {M}, Paths per flow: {K}")
+    print(f"Channel gain matrix g_mk:\n{cand['path_gains']}")
+    print(f"Hop count matrix:\n{cand['path_hops']}")

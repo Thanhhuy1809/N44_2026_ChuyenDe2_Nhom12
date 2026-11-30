@@ -1,14 +1,14 @@
 """
-objective.py - Hàm mục tiêu J(x, p) và các thành phần
-======================================================
-TV2: Tính giá trị hàm mục tiêu, độ lợi hiệu dụng alpha, phạt cạnh.
+objective.py - Objective Function J(x, p) and Components
+=========================================================
+Computes the global objective function, effective channel gains, and edge congestion penalties.
 
-Hàm mục tiêu:
-    J(x,p) = -Σ w_m * ln(1 + α_m * p_m) + β * Σ_e (load_e)^2
+Objective function:
+    J(x, p) = -sum_m w_m * ln(1 + alpha_m * p_m) + beta * sum_e (load_e)^2
 
-Trong đó:
-    α_m(x) = Σ_k g_mk * x_mk   (độ lợi hiệu dụng khi chọn tuyến)
-    load_e = Σ_m Σ_{k: e ∈ P_mk} x_mk  (số luồng dùng chung cạnh e)
+where:
+    alpha_m(x) = sum_k g_mk * x_mk        (effective channel gain)
+    load_e = sum_m sum_{k: e in P_mk} x_mk (number of flows sharing edge e)
 """
 
 import numpy as np
@@ -20,12 +20,12 @@ def compute_alpha(
     path_gains: np.ndarray
 ) -> np.ndarray:
     """
-    Tính vector độ lợi hiệu dụng α_m cho mỗi luồng.
+    Compute effective channel gain vector alpha_m for each flow.
     
     Parameters
     ----------
     routing : np.ndarray, shape (M,), dtype int
-        routing[m] = k, chỉ số tuyến được chọn cho luồng m.
+        routing[m] = k, selected path index for flow m.
     path_gains : np.ndarray, shape (M, K)
         path_gains[m][k] = g_mk.
     
@@ -45,9 +45,9 @@ def compute_utility(
     w: np.ndarray
 ) -> float:
     """
-    Tính tổng độ hữu dụng truyền dẫn (càng lớn càng tốt).
+    Compute weighted proportional fairness utility.
     
-    utility = Σ w_m * ln(1 + α_m * p_m)
+    utility = sum_m w_m * ln(1 + alpha_m * p_m)
     """
     return float(np.sum(w * np.log(1.0 + alpha * p)))
 
@@ -58,17 +58,17 @@ def compute_edge_penalty(
     beta: float
 ) -> float:
     """
-    Tính thành phần phạt dùng chung cạnh.
+    Compute shared edge congestion penalty.
     
-    penalty = β * Σ_e (load_e)^2
+    penalty = beta * sum_e (load_e)^2
     
     Parameters
     ----------
     routing : np.ndarray, shape (M,)
     all_paths : list
-        all_paths[m][k] = danh sách nút tuyến k luồng m.
+        all_paths[m][k] = node sequence for path k of flow m.
     beta : float
-        Hệ số phạt.
+        Congestion penalty coefficient.
     
     Returns
     -------
@@ -77,7 +77,6 @@ def compute_edge_penalty(
     if beta <= 0:
         return 0.0
     
-    # Đếm số luồng sử dụng mỗi cạnh
     edge_load = {}
     M = len(routing)
     
@@ -102,7 +101,7 @@ def compute_objective(
     beta: float
 ) -> Dict[str, float]:
     """
-    Tính hàm mục tiêu đầy đủ J(x, p).
+    Compute complete objective J(x, p) and its components.
     
     J = -utility + edge_penalty
     
@@ -118,10 +117,10 @@ def compute_objective(
     Returns
     -------
     result : dict
-        'J' : float - Giá trị hàm mục tiêu (càng nhỏ càng tốt)
-        'utility' : float - Tổng độ hữu dụng
-        'edge_penalty' : float - Phạt cạnh
-        'alpha' : np.ndarray - Vector độ lợi hiệu dụng
+        'J' : float - Objective value (lower is better)
+        'utility' : float - Total utility
+        'edge_penalty' : float - Edge congestion penalty
+        'alpha' : np.ndarray - Effective channel gain vector
     """
     alpha = compute_alpha(routing, path_gains)
     utility = compute_utility(alpha, p, w)
@@ -147,14 +146,13 @@ def evaluate_solution(
     P_max: float
 ) -> Dict[str, Any]:
     """
-    Đánh giá toàn diện một nghiệm (routing, p).
+    Comprehensive evaluation of solution (routing, p) including feasibility.
     
     Returns
     -------
     result : dict
-        Bao gồm J, utility, edge_penalty, alpha,
-        power_residual (vi phạm ràng buộc công suất),
-        is_feasible (nghiệm hợp lệ hay không).
+        Includes J, utility, edge_penalty, alpha,
+        power_residual, and is_feasible flag.
     """
     obj = compute_objective(routing, p, w, path_gains, all_paths, beta)
     
@@ -170,14 +168,13 @@ def evaluate_solution(
 
 
 if __name__ == '__main__':
-    # Test nhanh
     M, K = 3, 2
     path_gains = np.array([[0.1, 0.05], [0.08, 0.12], [0.15, 0.07]])
-    routing = np.array([0, 1, 0])  # Luồng 0 chọn tuyến 0, luồng 1 chọn tuyến 1, ...
+    routing = np.array([0, 1, 0])
     p = np.array([4.0, 3.0, 3.0])
     w = np.array([1.0, 1.5, 0.8])
     
     alpha = compute_alpha(routing, path_gains)
     print(f"Alpha: {alpha}")
     print(f"Utility: {compute_utility(alpha, p, w):.6f}")
-    print(f"Objective (không phạt cạnh): {-compute_utility(alpha, p, w):.6f}")
+    print(f"Objective (without edge penalty): {-compute_utility(alpha, p, w):.6f}")

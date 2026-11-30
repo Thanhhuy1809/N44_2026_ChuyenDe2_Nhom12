@@ -1,16 +1,16 @@
 """
-water_filling.py - Thuật toán KKT Water-Filling qua Bisection
+water_filling.py - KKT Water-Filling Algorithm via Bisection
 =============================================================
-TV2: Lõi giải phân bổ công suất tối ưu khi đã cố định cấu hình tuyến.
+Computes exact optimal power allocation for a fixed path routing configuration.
 
-Bài toán con (lồi chặt khi α_m > 0, w_m > 0):
-    min  -Σ w_m * ln(1 + α_m * p_m)
-    s.t. Σ p_m ≤ P_max,   p_m ≥ 0
+Subproblem (strictly convex when alpha_m > 0, w_m > 0):
+    min  -sum_m w_m * ln(1 + alpha_m * p_m)
+    s.t. sum_m p_m <= P_max,   p_m >= 0
 
-Nghiệm KKT Water-Filling:
-    p_m(λ) = max(0, w_m/λ - 1/α_m)
+KKT Water-Filling closed-form solution:
+    p_m(lambda) = max(0, w_m / lambda - 1 / alpha_m)
 
-Tìm λ* bằng Bisection sao cho Σ p_m(λ*) = P_max.
+Optimal multiplier lambda* is determined via bisection such that sum_m p_m(lambda*) = P_max.
 """
 
 import numpy as np
@@ -23,21 +23,21 @@ def water_filling_closed_form(
     lam: float
 ) -> np.ndarray:
     """
-    Tính p_m(λ) = max(0, w_m/λ - 1/α_m) cho tất cả m.
+    Compute closed-form power allocation: p_m(lambda) = max(0, w_m/lambda - 1/alpha_m).
     
     Parameters
     ----------
     alpha : np.ndarray, shape (M,)
-        Độ lợi hiệu dụng (dương).
+        Effective channel gains (strictly positive).
     w : np.ndarray, shape (M,)
-        Trọng số ưu tiên (dương).
+        Priority weights (strictly positive).
     lam : float
-        Nhân tử Lagrange λ > 0.
+        Lagrange multiplier lambda > 0.
     
     Returns
     -------
     p : np.ndarray, shape (M,)
-        Vector phân bổ công suất.
+        Allocated transmit powers.
     """
     p = np.maximum(0.0, w / lam - 1.0 / alpha)
     return p
@@ -51,51 +51,45 @@ def solve_water_filling(
     max_iter: int = 100
 ) -> Dict[str, Any]:
     """
-    Giải bài toán phân bổ công suất Water-Filling bằng Bisection.
+    Solve power allocation via KKT Water-Filling using bisection search.
     
     Parameters
     ----------
     alpha : np.ndarray, shape (M,)
-        Độ lợi hiệu dụng (phải dương).
+        Effective channel gains (must be strictly positive).
     w : np.ndarray, shape (M,)
-        Trọng số ưu tiên (phải dương).
+        Priority weights (must be strictly positive).
     P_max : float
-        Tổng ngân sách công suất (phải dương).
+        Total power budget (strictly positive).
     tolerance : float
-        Ngưỡng dừng |Σp_m - P_max|.
+        Convergence tolerance for |sum_m p_m - P_max|.
     max_iter : int
-        Số vòng lặp tối đa.
+        Maximum number of bisection iterations.
     
     Returns
     -------
     result : dict
-        'p' : np.ndarray - Phân bổ công suất tối ưu
-        'lambda_star' : float - Nhân tử Lagrange tối ưu
-        'residual' : float - |Σp_m - P_max|
-        'iterations' : int - Số vòng lặp đã dùng
-        'converged' : bool - Đã hội tụ hay chưa
-        'objective' : float - Giá trị hàm mục tiêu -Σ w_m ln(1 + α_m p_m)
+        'p' : np.ndarray - Optimal power allocation
+        'lambda_star' : float - Optimal Lagrange multiplier
+        'residual' : float - Power budget violation |sum p_m - P_max|
+        'iterations' : int - Number of iterations elapsed
+        'converged' : bool - Convergence status flag
+        'objective' : float - Subproblem objective value -sum w_m ln(1 + alpha_m p_m)
     """
     M = len(alpha)
     
-    # Kiểm tra đầu vào
-    assert np.all(alpha > 0), "Tất cả α_m phải dương"
-    assert np.all(w > 0), "Tất cả w_m phải dương"
-    assert P_max > 0, "P_max phải dương"
+    assert np.all(alpha > 0), "All alpha_m must be strictly positive"
+    assert np.all(w > 0), "All w_m must be strictly positive"
+    assert P_max > 0, "P_max must be strictly positive"
     
-    # Thiết lập khoảng tìm kiếm cho λ
-    # Khi λ rất nhỏ -> p_m rất lớn -> Σp_m >> P_max
-    # Khi λ rất lớn -> p_m = 0 -> Σp_m = 0
     lambda_low = 1e-12
-    lambda_high = float(np.max(w * alpha)) * 10.0  # Đủ lớn để mọi p_m = 0
+    lambda_high = float(np.max(w * alpha)) * 10.0
     
-    # Kiểm tra: nếu λ_high chưa đủ lớn, tăng lên
     p_test = water_filling_closed_form(alpha, w, lambda_high)
     while np.sum(p_test) > P_max:
         lambda_high *= 10.0
         p_test = water_filling_closed_form(alpha, w, lambda_high)
     
-    # Bisection loop
     converged = False
     iterations = 0
     lambda_mid = (lambda_low + lambda_high) / 2.0
@@ -113,19 +107,13 @@ def solve_water_filling(
             break
         
         if P_sum > P_max:
-            # Cần tăng λ để giảm p
             lambda_low = lambda_mid
         else:
-            # Cần giảm λ để tăng p
             lambda_high = lambda_mid
     
-    # Tính p cuối cùng
     p = water_filling_closed_form(alpha, w, lambda_mid)
-    
-    # Đảm bảo không âm (sai số số học)
     p = np.maximum(p, 0.0)
     
-    # Tính hàm mục tiêu
     objective = -float(np.sum(w * np.log(1.0 + alpha * p)))
     
     return {
@@ -144,8 +132,7 @@ def solve_equal_allocation(
     P_max: float
 ) -> Dict[str, Any]:
     """
-    Baseline: Phân bổ công suất đều cho tất cả luồng.
-    p_m = P_max / M.
+    Equal power allocation baseline: p_m = P_max / M.
     """
     M = len(alpha)
     p = np.full(M, P_max / M)
@@ -161,8 +148,7 @@ def solve_equal_allocation(
 
 
 if __name__ == '__main__':
-    # Test cơ bản
-    print("=== Test Water-Filling ===")
+    print("=== Water-Filling Verification ===")
     
     alpha = np.array([0.1, 0.2, 0.05, 0.15])
     w = np.array([1.0, 1.5, 0.8, 1.2])
@@ -171,16 +157,14 @@ if __name__ == '__main__':
     result = solve_water_filling(alpha, w, P_max)
     
     print(f"p* = {result['p']}")
-    print(f"λ* = {result['lambda_star']:.10f}")
-    print(f"Σp = {np.sum(result['p']):.10f} (P_max = {P_max})")
+    print(f"lambda* = {result['lambda_star']:.10f}")
+    print(f"Sum(p) = {np.sum(result['p']):.10f} (P_max = {P_max})")
     print(f"Residual = {result['residual']:.2e}")
     print(f"Converged: {result['converged']} in {result['iterations']} iterations")
     print(f"Objective = {result['objective']:.6f}")
     
-    # Kiểm tra: p_m >= 0
-    assert np.all(result['p'] >= -1e-10), "Vi phạm p_m >= 0"
-    print("\n✓ Tất cả p_m >= 0")
+    assert np.all(result['p'] >= -1e-10), "Power non-negativity violation"
+    print("[PASS] Power non-negativity verified")
     
-    # Kiểm tra: tổng công suất
-    assert abs(np.sum(result['p']) - P_max) < 1e-6, "Vi phạm tổng công suất"
-    print("✓ Tổng công suất đúng")
+    assert abs(np.sum(result['p']) - P_max) < 1e-6, "Total power budget violation"
+    print("[PASS] Total power budget verified")

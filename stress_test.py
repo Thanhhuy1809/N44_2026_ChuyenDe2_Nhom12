@@ -1,16 +1,15 @@
 """
-stress_test.py - Kiểm thử chịu tải & Phân tích Khả năng Mở rộng
-==================================================================
-Chạy thí nghiệm tăng dần độ khó:
-  Mức 1: M=4, K=3  (81 cấu hình)
-  Mức 2: M=6, K=3  (729 cấu hình)
-  Mức 3: M=8, K=3  (6561 cấu hình)
+stress_test.py - Stress Testing & Scalability Analysis
+=====================================================
+Runs experiments with increasing combinatorial difficulty:
+  Level 1: M=4, K=3  (81 configurations)
+  Level 2: M=6, K=3  (729 configurations)
+  Level 3: M=8, K=3  (6,561 configurations)
 
-Đo: Optimality Gap, Runtime, Chất lượng nghiệm J khi bài toán khó dần.
+Measures: Optimality Gap, Runtime, and Solution Quality J as problem size scales.
 
-Cách chạy:
-    cd C:\hehe\Chuyende2\Ck
-    .\.venv\Scripts\python.exe stress_test.py
+Usage:
+    python stress_test.py
 """
 
 import os
@@ -37,12 +36,12 @@ from candidate_search import dnn_guided_search
 
 
 # ============================================================
-# CẤU HÌNH CÁC MỨC ĐỘ KHÓ
+# DIFFICULTY LEVEL CONFIGURATIONS
 # ============================================================
 DIFFICULTY_LEVELS = [
-    {'name': 'Dễ',          'M': 4, 'K': 3, 'combos': 81,    'num_train': 200, 'num_test': 50},
-    {'name': 'Trung bình',  'M': 6, 'K': 3, 'combos': 729,   'num_train': 300, 'num_test': 50},
-    {'name': 'Khó',         'M': 8, 'K': 3, 'combos': 6561,  'num_train': 400, 'num_test': 30},
+    {'name': 'Easy',   'M': 4, 'K': 3, 'combos': 81,    'num_train': 200, 'num_test': 50},
+    {'name': 'Medium', 'M': 6, 'K': 3, 'combos': 729,   'num_train': 300, 'num_test': 50},
+    {'name': 'Hard',   'M': 8, 'K': 3, 'combos': 6561,  'num_train': 400, 'num_test': 30},
 ]
 
 METHODS = ['random', 'shortest', 'greedy', 'exhaustive']
@@ -50,7 +49,7 @@ METHODS = ['random', 'shortest', 'greedy', 'exhaustive']
 
 def run_stress_level(base_config, level, seed=42):
     """
-    Chạy một mức độ khó: sinh dữ liệu → train MLP → benchmark.
+    Run one difficulty level: generate data -> train MLP -> benchmark.
     """
     config = dict(base_config)
     config['flows'] = {'num_flows': level['M'], 'num_paths': level['K']}
@@ -65,19 +64,19 @@ def run_stress_level(base_config, level, seed=42):
     noise_std = config['experiment'].get('gain_noise_std', 0.3)
 
     print(f"\n{'='*70}")
-    print(f"  MỨC ĐỘ: {level['name']} | M={M}, K={K} | "
-          f"Không gian tìm kiếm: {K}^{M} = {level['combos']:,} cấu hình")
-    print(f"  L={L} ứng viên AI → Tỉ lệ thử: {L/level['combos']*100:.2f}%")
+    print(f"  LEVEL: {level['name']} | M={M}, K={K} | "
+          f"Search space: {K}^{M} = {level['combos']:,} configurations")
+    print(f"  L={L} AI candidates -> Search ratio: {L/level['combos']*100:.2f}%")
     print(f"{'='*70}")
 
-    # ---- Bước 1: Sinh dữ liệu huấn luyện ----
-    print(f"\n[1/3] Sinh {level['num_train']} mẫu huấn luyện (Exhaustive Search)...")
+    # ---- Step 1: Generate training data ----
+    print(f"\n[1/3] Generating {level['num_train']} training instances (Exhaustive Search)...")
     t0 = time.time()
     dataset = create_dataset(config, num_instances=level['num_train'], seed=seed, verbose=False)
-    print(f"      Hoàn tất trong {time.time()-t0:.1f}s | Feature dim: {dataset['features'].shape[1]}")
+    print(f"      Done in {time.time()-t0:.1f}s | Feature dim: {dataset['features'].shape[1]}")
 
-    # ---- Bước 2: Huấn luyện MLP ----
-    print(f"\n[2/3] Huấn luyện MLP ({config['ml']['num_epochs']} epochs)...")
+    # ---- Step 2: Train MLP ----
+    print(f"\n[2/3] Training MLP ({config['ml']['num_epochs']} epochs)...")
     t0 = time.time()
     train_result = train_model(config, dataset, save_dir=f'results/stress_M{M}', verbose=False)
     model = train_result['model']
@@ -85,11 +84,11 @@ def run_stress_level(base_config, level, seed=42):
     feat_std = train_result['feat_std']
     device = train_result['device']
     best_acc = max(train_result['val_accuracies'])
-    print(f"      Hoàn tất trong {time.time()-t0:.1f}s | "
+    print(f"      Done in {time.time()-t0:.1f}s | "
           f"Best val_acc: {best_acc:.3f} | Best val_loss: {train_result['best_val_loss']:.4f}")
 
-    # ---- Bước 3: Benchmark trên test set ----
-    print(f"\n[3/3] Benchmark trên {level['num_test']} kịch bản kiểm thử...")
+    # ---- Step 3: Benchmark on test set ----
+    print(f"\n[3/3] Benchmarking on {level['num_test']} test scenarios...")
     rng = np.random.default_rng(seed + 7777)
 
     all_results = []
@@ -127,16 +126,16 @@ def run_stress_level(base_config, level, seed=42):
         })
 
         if (i + 1) % 10 == 0:
-            print(f"      Đã test {i+1}/{level['num_test']}...")
+            print(f"      Tested {i+1}/{level['num_test']}...")
 
     elapsed = time.time() - t0
-    print(f"      Benchmark hoàn tất trong {elapsed:.1f}s")
+    print(f"      Benchmark completed in {elapsed:.1f}s")
 
     return pd.DataFrame(all_results)
 
 
 def analyze_and_plot(df):
-    """Phân tích kết quả và vẽ biểu đồ so sánh đa cấp độ."""
+    """Analyze results and generate multi-level comparison plots."""
     os.makedirs('results/figures', exist_ok=True)
 
     levels = df['level'].unique()
@@ -144,10 +143,10 @@ def analyze_and_plot(df):
     methods_plot = [m for m in methods_order if m in df['method'].unique()]
 
     # ============================================================
-    # BẢNG TỔNG HỢP
+    # SUMMARY TABLE
     # ============================================================
     print(f"\n{'='*80}")
-    print(f"{'BẢNG TỔNG HỢP STRESS TEST':^80}")
+    print(f"{'STRESS TEST SUMMARY TABLE':^80}")
     print(f"{'='*80}")
 
     summary_rows = []
@@ -160,8 +159,8 @@ def analyze_and_plot(df):
 
         ex_J = df_lvl[df_lvl['method'] == 'Exhaustive'].groupby('instance')['J'].first()
 
-        print(f"\n--- {lvl} (M={M}, K={K}, Không gian={combos:,}) ---")
-        print(f"{'Phương pháp':>14} | {'J trung bình':>12} | {'Gap (%)':>10} | "
+        print(f"\n--- {lvl} (M={M}, K={K}, Search Space={combos:,}) ---")
+        print(f"{'Method':>14} | {'Mean J':>12} | {'Gap (%)':>10} | "
               f"{'Gap Median':>10} | {'Gap Max':>10} | {'Time (ms)':>10}")
         print(f"{'-'*14}-+-{'-'*12}-+-{'-'*10}-+-{'-'*10}-+-{'-'*10}-+-{'-'*10}")
 
@@ -193,10 +192,10 @@ def analyze_and_plot(df):
 
     summary_df = pd.DataFrame(summary_rows)
     summary_df.to_csv('results/stress_test_summary.csv', index=False, encoding='utf-8-sig')
-    print(f"\nĐã lưu: results/stress_test_summary.csv")
+    print(f"\nSaved: results/stress_test_summary.csv")
 
     # ============================================================
-    # HÌNH 1: Optimality Gap theo mức độ khó (Chỉ DNN-Guided & Greedy)
+    # FIGURE 1: Optimality Gap by Difficulty (DNN-Guided & Greedy)
     # ============================================================
     fig, ax = plt.subplots(figsize=(10, 6))
     focus_methods = ['DNN-Guided', 'Greedy']
@@ -211,7 +210,6 @@ def analyze_and_plot(df):
             row = summary_df[(summary_df['Level'] == lvl) & (summary_df['Method'] == method)]
             if len(row) > 0:
                 means.append(row['Gap_mean'].values[0])
-                # Tính std gap từ raw data
                 df_lvl = df[(df['level'] == lvl) & (df['method'] == method)]
                 ex_J = df[(df['level'] == lvl) & (df['method'] == 'Exhaustive')].groupby('instance')['J'].first()
                 m_J = df_lvl.groupby('instance')['J'].first()
@@ -225,7 +223,6 @@ def analyze_and_plot(df):
 
         bars = ax.bar(x_positions + i * width - width/2, means, width,
                       yerr=stds, capsize=5, label=method, color=colors[method], alpha=0.85)
-        # Ghi số lên đầu cột
         for bar, m in zip(bars, means):
             ax.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.3,
                     f'{m:.1f}%', ha='center', va='bottom', fontsize=9, fontweight='bold')
@@ -237,7 +234,7 @@ def analyze_and_plot(df):
     ax.set_xticks(x_positions)
     ax.set_xticklabels(combo_labels)
     ax.set_ylabel('Optimality Gap (%)', fontsize=12)
-    ax.set_title('Độ lệch so với nghiệm tối ưu khi bài toán khó dần', fontsize=14, fontweight='bold')
+    ax.set_title('Optimality Gap as Problem Complexity Increases', fontsize=14, fontweight='bold')
     ax.legend(fontsize=11)
     ax.grid(axis='y', alpha=0.3)
     ax.set_ylim(bottom=0)
@@ -246,7 +243,7 @@ def analyze_and_plot(df):
     plt.close()
 
     # ============================================================
-    # HÌNH 2: Runtime - Đường cong thời gian (Exhaustive bùng nổ vs AI phẳng)
+    # FIGURE 2: Runtime Scaling Curve (Exponential vs Flat AI)
     # ============================================================
     fig, ax = plt.subplots(figsize=(10, 6))
     runtime_methods = ['Exhaustive', 'DNN-Guided', 'Greedy', 'Shortest']
@@ -264,15 +261,14 @@ def analyze_and_plot(df):
 
         ax.plot(combos_list, times, marker=markers[method], linewidth=2.5,
                 markersize=10, label=method, color=colors2[method])
-        # Ghi số bên cạnh
         for x, y in zip(combos_list, times):
             ax.annotate(f'{y:.1f}ms', (x, y), textcoords='offset points',
                         xytext=(10, 5), fontsize=9)
 
     ax.set_xscale('log')
-    ax.set_xlabel('Không gian tìm kiếm (K^M cấu hình)', fontsize=12)
-    ax.set_ylabel('Thời gian trung bình (ms)', fontsize=12)
-    ax.set_title('Thời gian chạy khi không gian bài toán tăng theo hàm mũ', fontsize=14, fontweight='bold')
+    ax.set_xlabel('Search Space Size (K^M configurations)', fontsize=12)
+    ax.set_ylabel('Average Runtime (ms)', fontsize=12)
+    ax.set_title('Runtime Scaling Under Exponential Search Space Growth', fontsize=14, fontweight='bold')
     ax.legend(fontsize=11)
     ax.grid(True, alpha=0.3)
     ax.set_xticks(combos_list)
@@ -282,7 +278,7 @@ def analyze_and_plot(df):
     plt.close()
 
     # ============================================================
-    # HÌNH 3: Boxplot Gap phân bố theo từng mức độ (chỉ DNN-Guided)
+    # FIGURE 3: Optimality Gap Boxplot per Level
     # ============================================================
     fig, axes = plt.subplots(1, len(levels), figsize=(5 * len(levels), 5), sharey=True)
     if len(levels) == 1:
@@ -321,14 +317,14 @@ def analyze_and_plot(df):
         ax.grid(axis='y', alpha=0.3)
 
     axes[0].set_ylabel('Optimality Gap (%)')
-    fig.suptitle('Phân bố Optimality Gap khi tăng độ phức tạp bài toán',
+    fig.suptitle('Optimality Gap Distribution Across Problem Difficulty',
                  fontsize=14, fontweight='bold', y=1.02)
     plt.tight_layout()
     plt.savefig('results/figures/stress_gap_boxplot.png', dpi=150, bbox_inches='tight')
     plt.close()
 
     # ============================================================
-    # HÌNH 4: Tỉ lệ AI tìm đúng nghiệm tối ưu (Hit Rate)
+    # FIGURE 4: Near-Optimal Hit Rate (Gap < 1%)
     # ============================================================
     fig, ax = plt.subplots(figsize=(8, 5))
     hit_rates_dnn = []
@@ -343,7 +339,7 @@ def analyze_and_plot(df):
             common = ex_J.index.intersection(m_J.index)
             gaps = np.abs(m_J[common].values - ex_J[common].values) / np.maximum(
                 np.abs(ex_J[common].values), 1e-10) * 100
-            hit_rate = np.mean(gaps < 1.0) * 100  # Gap < 1% = gần tối ưu
+            hit_rate = np.mean(gaps < 1.0) * 100  # Gap < 1% = near-optimal
             storage.append(hit_rate)
 
     x = np.arange(len(levels))
@@ -358,8 +354,8 @@ def analyze_and_plot(df):
                     for lvl in levels]
     ax.set_xticks(x)
     ax.set_xticklabels(combo_labels)
-    ax.set_ylabel('Tỉ lệ tìm đúng nghiệm gần tối ưu (Gap < 1%)', fontsize=11)
-    ax.set_title('Hit Rate: Xác suất AI tìm được nghiệm chuẩn', fontsize=14, fontweight='bold')
+    ax.set_ylabel('Scenarios with Gap < 1% (%)', fontsize=11)
+    ax.set_title('Near-Optimal Solution Rate (Gap < 1%)', fontsize=14, fontweight='bold')
     ax.legend(fontsize=11)
     ax.set_ylim(0, 105)
     ax.grid(axis='y', alpha=0.3)
@@ -367,11 +363,11 @@ def analyze_and_plot(df):
     plt.savefig('results/figures/stress_hit_rate.png', dpi=150)
     plt.close()
 
-    print(f"\nĐã lưu 4 biểu đồ vào results/figures/:")
-    print(f"  ✓ stress_gap_by_difficulty.png   (Optimality Gap theo độ khó)")
-    print(f"  ✓ stress_runtime_scaling.png     (Runtime bùng nổ vs AI phẳng)")
-    print(f"  ✓ stress_gap_boxplot.png         (Phân bố Gap chi tiết)")
-    print(f"  ✓ stress_hit_rate.png            (Tỉ lệ AI tìm đúng nghiệm)")
+    print(f"\nSaved 4 plots to results/figures/:")
+    print(f"  - stress_gap_by_difficulty.png   (Optimality Gap by difficulty)")
+    print(f"  - stress_runtime_scaling.png     (Exponential vs flat AI runtime)")
+    print(f"  - stress_gap_boxplot.png         (Detailed Gap distribution)")
+    print(f"  - stress_hit_rate.png            (Rate of scenarios with Gap < 1%)")
 
 
 def main():
@@ -379,8 +375,8 @@ def main():
         base_config = yaml.safe_load(f)
 
     print("=" * 70)
-    print("  STRESS TEST: KIỂM THỬ CHỊU TẢI & KHẢ NĂNG MỞ RỘNG")
-    print("  Tăng dần M (số luồng) để đánh giá AI dưới áp lực thực tế")
+    print("  STRESS TEST: SCALABILITY & LOAD ANALYSIS")
+    print("  Increasing M (flows) to evaluate AI under combinatorial pressure")
     print("=" * 70)
 
     all_dfs = []
@@ -392,15 +388,15 @@ def main():
 
     combined = pd.concat(all_dfs, ignore_index=True)
 
-    # Lưu raw data
+    # Save raw data
     combined.to_csv('results/stress_test_raw.csv', index=False, encoding='utf-8-sig')
 
-    # Phân tích & Vẽ biểu đồ
+    # Analyze & Plot
     analyze_and_plot(combined)
 
     total = time.time() - total_start
     print(f"\n{'='*70}")
-    print(f"  STRESS TEST HOÀN TẤT trong {total:.0f}s ({total/60:.1f} phút)")
+    print(f"  STRESS TEST COMPLETED in {total:.0f}s ({total/60:.1f} min)")
     print(f"{'='*70}")
 
 
